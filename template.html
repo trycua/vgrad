@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NURBS Gradient Editor</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace; background: #1a1a2e; color: #e0e0e0; display: flex; min-height: 100vh; }
+  #sidebar { width: 400px; min-width: 400px; padding: 16px; overflow-y: auto; background: #16213e; border-right: 1px solid #0f3460; display: flex; flex-direction: column; gap: 12px; }
+  #main-area { flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
+  #visual-editors { display: flex; gap: 0; border-bottom: 1px solid #0f3460; flex-shrink: 0; }
+  .visual-panel { flex: 1; padding: 12px; position: relative; min-height: 220px; }
+  .visual-panel h3 { font-size: 12px; color: #e94560; margin-bottom: 8px; }
+  .visual-panel canvas { width: 100%; height: 180px; background: #0a0a1a; border: 1px solid #0f3460; border-radius: 4px; cursor: crosshair; }
+  #canvas-area { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; position: relative; }
+  #gradient-canvas { border: 1px solid #0f3460; cursor: crosshair; max-width: 100%; max-height: 70vh; }
+  h1 { font-size: 18px; color: #e94560; }
+  h2 { font-size: 14px; color: #e94560; margin-bottom: 8px; border-bottom: 1px solid #0f3460; padding-bottom: 4px; }
+  .section { background: #1a1a2e; border-radius: 6px; padding: 12px; }
+  label { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; }
+  input[type="number"] { width: 60px; background: #0f3460; border: 1px solid #533483; color: #e0e0e0; padding: 2px 4px; border-radius: 3px; font-size: 12px; }
+  input[type="color"] { width: 32px; height: 24px; border: none; background: none; cursor: pointer; }
+  select { background: #0f3460; border: 1px solid #533483; color: #e0e0e0; padding: 4px; border-radius: 3px; font-size: 12px; }
+  button { background: #e94560; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  button:hover { background: #c73650; }
+  button.secondary { background: #533483; }
+  button.secondary:hover { background: #6a4c9c; }
+  .stop-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 4px; background: #16213e; border-radius: 4px; }
+  .origin-tab { display: inline-block; padding: 6px 14px; border-radius: 4px 4px 0 0; cursor: pointer; font-size: 12px; background: #0f3460; border: 1px solid #0f3460; border-bottom: none; margin-right: 2px; }
+  .origin-tab.active { background: #1a1a2e; border-color: #e94560; }
+  .origin-tab-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 2px; }
+  .origin-content { border: 1px solid #0f3460; border-radius: 0 6px 6px 6px; padding: 12px; background: #1a1a2e; }
+  .remove-btn { background: #c73650; padding: 2px 8px; font-size: 11px; }
+  #cli-output { font-family: monospace; font-size: 11px; background: #0a0a1a; padding: 10px; border-radius: 4px; word-break: break-all; white-space: pre-wrap; border: 1px solid #533483; cursor: pointer; position: relative; }
+  #cli-output:hover { border-color: #e94560; }
+  #copy-msg { position: absolute; top: 4px; right: 8px; font-size: 10px; color: #e94560; opacity: 0; transition: opacity 0.3s; }
+  .knot-row { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+  .knot-row input { width: 70px; }
+  .knot-row span { font-size: 11px; color: #888; min-width: 20px; }
+  .panel-divider { width: 1px; background: #0f3460; flex-shrink: 0; }
+  #origin-hint { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); padding: 4px 12px; border-radius: 4px; font-size: 12px; pointer-events: none; }
+  .toggle-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .toggle-row input[type="checkbox"] { accent-color: #e94560; }
+  .coord-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .coord-row input { width: 70px; }
+  .sub-h { font-size: 12px; color: #888; margin: 8px 0 4px; }
+  #curve-preview { width: 100%; height: 24px; border-radius: 4px; border: 1px solid #0f3460; margin-top: 6px; }
+  .blend-canvas-wrap { position: relative; margin-top: 6px; }
+  .blend-canvas-wrap canvas { width: 100%; height: 100px; background: #0a0a1a; border: 1px solid #0f3460; border-radius: 4px; cursor: crosshair; }
+  .blend-stop-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; padding: 3px; background: #16213e; border-radius: 4px; font-size: 11px; }
+  .blend-stop-row input { width: 55px; }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h1>NURBS Gradient Editor</h1>
+
+  <div class="section">
+    <h2>Canvas</h2>
+    <label>Width <input type="number" id="width-input" min="64" max="4096" step="1"></label>
+    <label>Height <input type="number" id="height-input" min="64" max="4096" step="1"></label>
+    <label>Metric
+      <select id="metric-select">
+        <option value="euclidean">Euclidean (circular)</option>
+        <option value="manhattan">Manhattan (diamond)</option>
+      </select>
+    </label>
+    <div class="toggle-row" style="margin-top:6px;">
+      <input type="checkbox" id="show-markers" checked>
+      <label for="show-markers" style="margin:0;">Show origin markers</label>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Origins <span style="font-size:11px;color:#888;">(Shift+Click canvas to add)</span></h2>
+    <div id="origin-tab-bar" class="origin-tab-bar"></div>
+    <div id="origin-content" class="origin-content"></div>
+    <div style="margin-top:8px; display:flex; gap:6px;">
+      <button id="add-origin" class="secondary">+ Add Origin</button>
+      <button id="dup-origin" class="secondary">Duplicate</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>CLI Command <span style="font-size:11px;color:#888;">(click to copy)</span></h2>
+    <div id="cli-output"><span id="copy-msg">Copied!</span></div>
+    <div style="margin-top:8px; display:flex; gap:6px;">
+      <button id="export-json" class="secondary">Export JSON</button>
+      <button id="import-json" class="secondary">Import JSON</button>
+      <input type="file" id="import-file" accept=".json" style="display:none;">
+    </div>
+  </div>
+</div>
+
+<div id="main-area">
+  <div id="visual-editors">
+    <div class="visual-panel">
+      <h3>Basis Functions N<sub>i,p</sub>(t) &mdash; drag knots on axis</h3>
+      <canvas id="basis-canvas"></canvas>
+    </div>
+    <div class="panel-divider"></div>
+    <div class="visual-panel">
+      <h3>Blend Curves (all origins) &mdash; drag control points</h3>
+      <canvas id="blend-canvas"></canvas>
+    </div>
+    <div class="panel-divider"></div>
+    <div class="visual-panel">
+      <h3>RGB Curves &amp; Control Points &mdash; drag to adjust</h3>
+      <canvas id="cp-canvas"></canvas>
+    </div>
+  </div>
+  <div id="canvas-area">
+    <canvas id="gradient-canvas"></canvas>
+    <div id="origin-hint">Shift+Click to add origin</div>
+  </div>
+</div>
+
+<script>
+const initialConfig = /*__CONFIG__*/;
+
+// ── State ───────────────────────────────────────────────────
+let state = {
+  width: initialConfig.width,
+  height: initialConfig.height,
+  metric: initialConfig.metric,
+  showMarkers: initialConfig.showMarkers !== false,
+  selectedOrigin: 0,
+  origins: initialConfig.origins.map(o => ({
+    x: o.x, y: o.y,
+    degree: o.degree,
+    controlPoints: o.controlPoints.map(c => [...c]),
+    positions: [...o.positions],
+    weights: [...o.weights],
+    knots: [...o.knots],
+    blendPoints: [...o.blendPoints],
+    blendPositions: [...o.blendPositions],
+    blendWeights: [...o.blendWeights],
+    blendKnots: [...o.blendKnots],
+    blendDegree: o.blendDegree,
+  })),
+};
+
+function sel() { return state.origins[state.selectedOrigin]; }
+
+// ── NURBS math ──────────────────────────────────────────────
+function nurbsBasis(i, p, t, knots) {
+  if (p === 0) return (knots[i] <= t && t < knots[i + 1]) ? 1.0 : 0.0;
+  let left = 0, right = 0;
+  let d1 = knots[i + p] - knots[i];
+  if (d1 > 0) left = (t - knots[i]) / d1 * nurbsBasis(i, p - 1, t, knots);
+  let d2 = knots[i + p + 1] - knots[i + 1];
+  if (d2 > 0) right = (knots[i + p + 1] - t) / d2 * nurbsBasis(i + 1, p - 1, t, knots);
+  return left + right;
+}
+
+function evaluateNurbs(t, cp, weights, knots, degree) {
+  t = Math.max(0, Math.min(t, 1 - 1e-10));
+  let num = [0, 0, 0], den = 0;
+  for (let i = 0; i < cp.length; i++) {
+    let b = nurbsBasis(i, degree, t, knots);
+    let w = weights[i] * b;
+    den += w;
+    for (let c = 0; c < 3; c++) num[c] += w * cp[i][c];
+  }
+  if (den < 1e-10) return [0, 0, 0];
+  return num.map(v => Math.max(0, Math.min(255, Math.round(v / den))));
+}
+
+// 1D NURBS: evaluates a scalar curve (for blend falloff)
+function evaluateNurbs1D(t, values, weights, knots, degree) {
+  t = Math.max(0, Math.min(t, 1 - 1e-10));
+  let num = 0, den = 0;
+  for (let i = 0; i < values.length; i++) {
+    let b = nurbsBasis(i, degree, t, knots);
+    let w = weights[i] * b;
+    den += w;
+    num += w * values[i];
+  }
+  if (den < 1e-10) return 0;
+  return Math.max(0, Math.min(1, num / den));
+}
+
+function generateKnots(n, p) {
+  let m = n + p + 1, knots = [];
+  for (let i = 0; i < m; i++) {
+    if (i <= p) knots.push(0);
+    else if (i >= m - p - 1) knots.push(1);
+    else knots.push((i - p) / (n - p));
+  }
+  return knots;
+}
+
+function dist(x, y, o, metric) {
+  let dx = x - o.x, dy = y - o.y;
+  return metric === 'euclidean' ? Math.sqrt(dx*dx + dy*dy) : Math.abs(dx) + Math.abs(dy);
+}
+
+function maxDistToOrigin(w, h, o, metric) {
+  let corners = [[0,0],[w-1,0],[0,h-1],[w-1,h-1]], max = 0;
+  for (let [cx, cy] of corners) {
+    let dx = cx - o.x, dy = cy - o.y;
+    let d = metric === 'euclidean' ? Math.sqrt(dx*dx+dy*dy) : Math.abs(dx)+Math.abs(dy);
+    if (d > max) max = d;
+  }
+  return max || 1;
+}
+
+const basisColors = ['#e94560','#f0c040','#40e080','#40a0f0','#c060f0','#f09040','#40e0d0','#f06090','#90e040','#8080ff'];
+const originColors = ['#e94560','#40a0f0','#40e080','#f0c040','#c060f0','#f09040','#40e0d0','#f06090','#90e040','#8080ff'];
+
+// ── Rendering ───────────────────────────────────────────────
+const gradCanvas = document.getElementById('gradient-canvas');
+const gradCtx = gradCanvas.getContext('2d');
+const basisCanvas = document.getElementById('basis-canvas');
+const blendOverviewCanvas = document.getElementById('blend-canvas');
+const cpCanvas = document.getElementById('cp-canvas');
+let renderQueued = false;
+
+function render() {
+  renderQueued = false;
+  renderGradient();
+  renderBasisFunctions();
+  renderBlendOverview();
+  renderControlPointEditor();
+  renderCurvePreview();
+  renderBlendInline();
+  updateCLI();
+}
+function queueRender() {
+  if (!renderQueued) { renderQueued = true; requestAnimationFrame(render); }
+}
+
+// ── Gradient with blending ──────────────────────────────────
+function renderGradient() {
+  const {width, height, origins, metric, showMarkers} = state;
+  gradCanvas.width = width; gradCanvas.height = height;
+  const img = gradCtx.createImageData(width, height);
+  const maxDists = origins.map(o => maxDistToOrigin(width, height, o, metric));
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let totalR = 0, totalG = 0, totalB = 0, totalW = 0;
+
+      for (let i = 0; i < origins.length; i++) {
+        let o = origins[i];
+        let d = dist(x, y, o, metric);
+        let t = d / maxDists[i];
+        let rgb = evaluateNurbs(t, o.controlPoints, o.weights, o.knots, o.degree);
+        let influence = evaluateNurbs1D(t, o.blendPoints, o.blendWeights, o.blendKnots, o.blendDegree);
+        totalR += rgb[0] * influence;
+        totalG += rgb[1] * influence;
+        totalB += rgb[2] * influence;
+        totalW += influence;
+      }
+
+      let idx = (y * width + x) * 4;
+      if (totalW > 1e-10) {
+        img.data[idx]   = Math.max(0, Math.min(255, Math.round(totalR / totalW)));
+        img.data[idx+1] = Math.max(0, Math.min(255, Math.round(totalG / totalW)));
+        img.data[idx+2] = Math.max(0, Math.min(255, Math.round(totalB / totalW)));
+      }
+      img.data[idx+3] = 255;
+    }
+  }
+  gradCtx.putImageData(img, 0, 0);
+
+  if (showMarkers) {
+    for (let i = 0; i < origins.length; i++) {
+      let o = origins[i], col = originColors[i % originColors.length];
+      gradCtx.beginPath(); gradCtx.arc(o.x, o.y, 7, 0, Math.PI*2);
+      gradCtx.strokeStyle = '#fff'; gradCtx.lineWidth = 2.5; gradCtx.stroke();
+      gradCtx.beginPath(); gradCtx.arc(o.x, o.y, 5, 0, Math.PI*2);
+      gradCtx.strokeStyle = col; gradCtx.lineWidth = 2; gradCtx.stroke();
+      gradCtx.fillStyle = '#fff'; gradCtx.font = 'bold 11px monospace';
+      gradCtx.textAlign = 'center'; gradCtx.fillText(i, o.x, o.y - 12);
+    }
+  }
+}
+
+// ── Basis functions (selected origin) ───────────────────────
+function renderBasisFunctions() {
+  const cvs = basisCanvas;
+  const rect = cvs.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const cw = rect.width - 24, ch = 180;
+  cvs.width = Math.floor(cw*dpr); cvs.height = Math.floor(ch*dpr);
+  cvs.style.width = cw+'px'; cvs.style.height = ch+'px';
+  const c = cvs.getContext('2d'); c.scale(dpr, dpr);
+  const pad = {l:30,r:10,t:10,b:30}, pw = cw-pad.l-pad.r, ph = ch-pad.t-pad.b;
+
+  c.fillStyle = '#0a0a1a'; c.fillRect(0,0,cw,ch);
+  c.strokeStyle = '#1a2a4a'; c.lineWidth = 0.5;
+  for (let i=0;i<=10;i++){let x=pad.l+(i/10)*pw; c.beginPath();c.moveTo(x,pad.t);c.lineTo(x,pad.t+ph);c.stroke();}
+  for (let i=0;i<=4;i++){let y=pad.t+(i/4)*ph; c.beginPath();c.moveTo(pad.l,y);c.lineTo(pad.l+pw,y);c.stroke();}
+  c.strokeStyle='#334';c.lineWidth=1;
+  c.beginPath();c.moveTo(pad.l,pad.t+ph);c.lineTo(pad.l+pw,pad.t+ph);c.stroke();
+  c.beginPath();c.moveTo(pad.l,pad.t);c.lineTo(pad.l,pad.t+ph);c.stroke();
+  c.fillStyle='#666';c.font='10px monospace';c.textAlign='center';
+  for(let i=0;i<=10;i++) c.fillText((i/10).toFixed(1),pad.l+(i/10)*pw,pad.t+ph+12);
+  c.textAlign='right';
+  for(let i=0;i<=4;i++) c.fillText((1-i/4).toFixed(2),pad.l-4,pad.t+(i/4)*ph+4);
+  c.fillStyle='#888';c.textAlign='center';c.fillText('t',pad.l+pw/2,ch-2);
+
+  const o = sel(), n = o.controlPoints.length, steps = 500;
+  for (let i=0; i<n; i++) {
+    c.beginPath();c.strokeStyle=basisColors[i%basisColors.length];c.lineWidth=2;
+    let started=false;
+    for(let s=0;s<=steps;s++){
+      let t=s===steps?1-1e-10:s/steps;
+      let val=nurbsBasis(i,o.degree,t,o.knots);
+      let x=pad.l+t*pw, y=pad.t+(1-val)*ph;
+      if(!started){c.moveTo(x,y);started=true;}else c.lineTo(x,y);
+    }
+    c.stroke();
+  }
+  // Knot markers
+  for(let ki=0;ki<o.knots.length;ki++){
+    let kv=o.knots[ki],x=pad.l+kv*pw,y=pad.t+ph;
+    c.beginPath();c.moveTo(x,y);c.lineTo(x,y+8);c.strokeStyle='#888';c.lineWidth=1;c.stroke();
+    c.beginPath();c.arc(x,y+14,5,0,Math.PI*2);c.fillStyle='#16213e';c.fill();c.strokeStyle='#e94560';c.lineWidth=1.5;c.stroke();
+  }
+  // Legend
+  c.font='9px monospace';c.textAlign='left';
+  for(let i=0;i<n;i++){let lx=pad.l+4+(i%5)*56,ly=pad.t+14+Math.floor(i/5)*12;c.fillStyle=basisColors[i%basisColors.length];c.fillRect(lx,ly-6,8,8);c.fillStyle='#aaa';c.fillText(`N${i}`,lx+10,ly);}
+  let oc=originColors[state.selectedOrigin%originColors.length];
+  c.fillStyle=oc;c.font='10px monospace';c.textAlign='right';c.fillText(`Origin ${state.selectedOrigin}`,cw-8,ch-4);
+}
+
+// ── Blend overview (all origins overlaid) ───────────────────
+function renderBlendOverview() {
+  const cvs = blendOverviewCanvas;
+  const rect = cvs.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const cw = rect.width - 24, ch = 180;
+  cvs.width = Math.floor(cw*dpr); cvs.height = Math.floor(ch*dpr);
+  cvs.style.width = cw+'px'; cvs.style.height = ch+'px';
+  const c = cvs.getContext('2d'); c.scale(dpr, dpr);
+  const pad = {l:30,r:10,t:10,b:30}, pw = cw-pad.l-pad.r, ph = ch-pad.t-pad.b;
+
+  c.fillStyle = '#0a0a1a'; c.fillRect(0,0,cw,ch);
+  c.strokeStyle = '#1a2a4a'; c.lineWidth = 0.5;
+  for(let i=0;i<=10;i++){let x=pad.l+(i/10)*pw;c.beginPath();c.moveTo(x,pad.t);c.lineTo(x,pad.t+ph);c.stroke();}
+  for(let i=0;i<=4;i++){let y=pad.t+(i/4)*ph;c.beginPath();c.moveTo(pad.l,y);c.lineTo(pad.l+pw,y);c.stroke();}
+  c.strokeStyle='#334';c.lineWidth=1;
+  c.beginPath();c.moveTo(pad.l,pad.t+ph);c.lineTo(pad.l+pw,pad.t+ph);c.stroke();
+  c.beginPath();c.moveTo(pad.l,pad.t);c.lineTo(pad.l,pad.t+ph);c.stroke();
+  c.fillStyle='#666';c.font='10px monospace';c.textAlign='center';
+  for(let i=0;i<=10;i++) c.fillText((i/10).toFixed(1),pad.l+(i/10)*pw,pad.t+ph+12);
+  c.textAlign='right';
+  c.fillText('1.0',pad.l-4,pad.t+4); c.fillText('0.5',pad.l-4,pad.t+ph/2+4); c.fillText('0.0',pad.l-4,pad.t+ph+4);
+  c.fillStyle='#888';c.textAlign='center';c.fillText('distance (t)',pad.l+pw/2,ch-2);
+
+  const steps = 400;
+
+  // Draw each origin's blend curve
+  for (let oi = 0; oi < state.origins.length; oi++) {
+    const o = state.origins[oi];
+    const col = originColors[oi % originColors.length];
+    const isSelected = oi === state.selectedOrigin;
+    c.beginPath();
+    c.strokeStyle = col;
+    c.lineWidth = isSelected ? 3 : 1.5;
+    c.globalAlpha = isSelected ? 1 : 0.5;
+    let started = false;
+    for (let s = 0; s <= steps; s++) {
+      let t = s === steps ? 1 - 1e-10 : s / steps;
+      let val = evaluateNurbs1D(t, o.blendPoints, o.blendWeights, o.blendKnots, o.blendDegree);
+      let x = pad.l + t * pw, y = pad.t + (1 - val) * ph;
+      if (!started) { c.moveTo(x, y); started = true; } else c.lineTo(x, y);
+    }
+    c.stroke();
+    c.globalAlpha = 1;
+
+    // Control points for selected origin
+    if (isSelected) {
+      // Control polygon
+      c.beginPath(); c.strokeStyle = 'rgba(255,255,255,0.15)'; c.lineWidth = 1;
+      for (let i = 0; i < o.blendPoints.length; i++) {
+        let x = pad.l + o.blendPositions[i] * pw;
+        let y = pad.t + (1 - o.blendPoints[i]) * ph;
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+      // Points
+      for (let i = 0; i < o.blendPoints.length; i++) {
+        let x = pad.l + o.blendPositions[i] * pw;
+        let y = pad.t + (1 - o.blendPoints[i]) * ph;
+        c.beginPath(); c.arc(x, y, 6, 0, Math.PI*2);
+        c.fillStyle = '#0a0a1a'; c.fill();
+        c.strokeStyle = col; c.lineWidth = 2; c.stroke();
+        c.beginPath(); c.arc(x, y, 2.5, 0, Math.PI*2);
+        c.fillStyle = col; c.fill();
+      }
+    }
+  }
+
+  // Legend
+  c.font = '9px monospace'; c.textAlign = 'left';
+  for (let i = 0; i < state.origins.length; i++) {
+    let lx = pad.l + 4 + (i % 4) * 70, ly = pad.t + 14 + Math.floor(i / 4) * 12;
+    c.fillStyle = originColors[i % originColors.length]; c.fillRect(lx, ly-6, 8, 8);
+    c.fillStyle = '#aaa'; c.fillText(`O${i}`, lx + 10, ly);
+  }
+}
+
+// ── RGB curves (selected origin) ────────────────────────────
+function renderControlPointEditor() {
+  const cvs = cpCanvas;
+  const rect = cvs.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const cw = rect.width - 24, ch = 180;
+  cvs.width = Math.floor(cw*dpr); cvs.height = Math.floor(ch*dpr);
+  cvs.style.width = cw+'px'; cvs.style.height = ch+'px';
+  const c = cvs.getContext('2d'); c.scale(dpr, dpr);
+  const pad = {l:30,r:10,t:10,b:30}, pw = cw-pad.l-pad.r, ph = ch-pad.t-pad.b;
+
+  c.fillStyle='#0a0a1a';c.fillRect(0,0,cw,ch);
+  c.strokeStyle='#1a2a4a';c.lineWidth=0.5;
+  for(let i=0;i<=10;i++){let x=pad.l+(i/10)*pw;c.beginPath();c.moveTo(x,pad.t);c.lineTo(x,pad.t+ph);c.stroke();}
+  for(let i=0;i<=4;i++){let y=pad.t+(i/4)*ph;c.beginPath();c.moveTo(pad.l,y);c.lineTo(pad.l+pw,y);c.stroke();}
+  c.strokeStyle='#334';c.lineWidth=1;
+  c.beginPath();c.moveTo(pad.l,pad.t+ph);c.lineTo(pad.l+pw,pad.t+ph);c.stroke();
+  c.beginPath();c.moveTo(pad.l,pad.t);c.lineTo(pad.l,pad.t+ph);c.stroke();
+  c.fillStyle='#666';c.font='10px monospace';c.textAlign='center';
+  for(let i=0;i<=10;i++) c.fillText((i/10).toFixed(1),pad.l+(i/10)*pw,pad.t+ph+12);
+  c.textAlign='right';
+  c.fillText('255',pad.l-4,pad.t+4);c.fillText('128',pad.l-4,pad.t+ph/2+4);c.fillText('0',pad.l-4,pad.t+ph+4);
+  c.fillStyle='#888';c.textAlign='center';c.fillText('t',pad.l+pw/2,ch-2);
+
+  const o = sel(), steps = 400;
+  const channels = [{idx:0,color:'rgba(255,60,60,0.8)',label:'R'},{idx:1,color:'rgba(60,255,60,0.8)',label:'G'},{idx:2,color:'rgba(80,80,255,0.9)',label:'B'}];
+
+  for (let ch of channels) {
+    c.beginPath();c.strokeStyle=ch.color;c.lineWidth=1.5;
+    let started=false;
+    for(let s=0;s<=steps;s++){
+      let t=s===steps?1-1e-10:s/steps;
+      let rgb=evaluateNurbs(t,o.controlPoints,o.weights,o.knots,o.degree);
+      let x=pad.l+t*pw, y=pad.t+(1-rgb[ch.idx]/255)*ph;
+      if(!started){c.moveTo(x,y);started=true;}else c.lineTo(x,y);
+    }
+    c.stroke();
+  }
+  // Luminance
+  c.beginPath();c.strokeStyle='rgba(255,255,255,0.3)';c.lineWidth=1;c.setLineDash([4,4]);
+  let started=false;
+  for(let s=0;s<=steps;s++){
+    let t=s===steps?1-1e-10:s/steps;
+    let rgb=evaluateNurbs(t,o.controlPoints,o.weights,o.knots,o.degree);
+    let lum=0.299*rgb[0]+0.587*rgb[1]+0.114*rgb[2];
+    let x=pad.l+t*pw, y=pad.t+(1-lum/255)*ph;
+    if(!started){c.moveTo(x,y);started=true;}else c.lineTo(x,y);
+  }
+  c.stroke();c.setLineDash([]);
+
+  // Control polygon + points
+  let maxW = Math.max(...o.weights,2);
+  c.beginPath();c.strokeStyle='rgba(255,255,255,0.15)';c.lineWidth=1;
+  for(let i=0;i<o.controlPoints.length;i++){
+    let x=pad.l+o.positions[i]*pw, y=pad.t+(1-o.weights[i]/maxW)*ph;
+    if(i===0)c.moveTo(x,y);else c.lineTo(x,y);
+  }
+  c.stroke();
+  for(let i=0;i<o.controlPoints.length;i++){
+    let x=pad.l+o.positions[i]*pw, y=pad.t+(1-o.weights[i]/maxW)*ph;
+    let col=`rgb(${o.controlPoints[i][0]},${o.controlPoints[i][1]},${o.controlPoints[i][2]})`;
+    c.beginPath();c.arc(x,y,7,0,Math.PI*2);c.fillStyle='#0a0a1a';c.fill();c.strokeStyle=col;c.lineWidth=2;c.stroke();
+    c.beginPath();c.arc(x,y,3,0,Math.PI*2);c.fillStyle=col;c.fill();
+    c.fillStyle='#aaa';c.font='9px monospace';c.textAlign='center';c.fillText(`w=${o.weights[i].toFixed(1)}`,x,y-10);
+  }
+  // Legend
+  c.font='9px monospace';c.textAlign='left';let lx=pad.l+pw-80;
+  for(let i=0;i<channels.length;i++){c.fillStyle=channels[i].color;c.fillRect(lx,pad.t+6+i*12,8,8);c.fillStyle='#aaa';c.fillText(channels[i].label,lx+10,pad.t+14+i*12);}
+  c.fillStyle='rgba(255,255,255,0.3)';c.fillRect(lx,pad.t+6+3*12,8,8);c.fillStyle='#aaa';c.fillText('Lum',lx+10,pad.t+14+3*12);
+  let oc=originColors[state.selectedOrigin%originColors.length];
+  c.fillStyle=oc;c.font='10px monospace';c.textAlign='right';c.fillText(`Origin ${state.selectedOrigin}`,cw-8,ch-4);
+}
+
+function renderCurvePreview() {
+  const el = document.getElementById('curve-preview');
+  if (!el) return;
+  const w = el.offsetWidth || 340, h = 24;
+  const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
+  const c = cvs.getContext('2d');
+  const o = sel();
+  for (let x = 0; x < w; x++) {
+    let t = x / (w - 1);
+    let rgb = evaluateNurbs(t, o.controlPoints, o.weights, o.knots, o.degree);
+    c.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; c.fillRect(x, 0, 1, h);
+  }
+  el.style.background = `url(${cvs.toDataURL()}) no-repeat center / 100% 100%`;
+}
+
+// Small inline blend curve in sidebar
+function renderBlendInline() {
+  const cvs = document.getElementById('blend-inline-canvas');
+  if (!cvs) return;
+  const cw = cvs.parentElement.offsetWidth - 4, ch = 80;
+  const dpr = window.devicePixelRatio || 1;
+  cvs.width = Math.floor(cw * dpr); cvs.height = Math.floor(ch * dpr);
+  cvs.style.width = cw + 'px'; cvs.style.height = ch + 'px';
+  const c = cvs.getContext('2d'); c.scale(dpr, dpr);
+  const pad = {l:25,r:5,t:5,b:15}, pw = cw-pad.l-pad.r, ph = ch-pad.t-pad.b;
+
+  c.fillStyle = '#0a0a1a'; c.fillRect(0,0,cw,ch);
+  c.strokeStyle = '#1a2a4a'; c.lineWidth = 0.5;
+  for(let i=0;i<=4;i++){let x=pad.l+(i/4)*pw;c.beginPath();c.moveTo(x,pad.t);c.lineTo(x,pad.t+ph);c.stroke();}
+  for(let i=0;i<=2;i++){let y=pad.t+(i/2)*ph;c.beginPath();c.moveTo(pad.l,y);c.lineTo(pad.l+pw,y);c.stroke();}
+  c.fillStyle='#555';c.font='8px monospace';c.textAlign='right';
+  c.fillText('1',pad.l-3,pad.t+5);c.fillText('0',pad.l-3,pad.t+ph+3);
+  c.textAlign='center';c.fillText('0',pad.l,ch-2);c.fillText('1',pad.l+pw,ch-2);
+
+  const o = sel(), col = originColors[state.selectedOrigin % originColors.length];
+  c.beginPath(); c.strokeStyle = col; c.lineWidth = 2;
+  let started = false;
+  for(let s = 0; s <= 200; s++){
+    let t = s===200?1-1e-10:s/200;
+    let val = evaluateNurbs1D(t, o.blendPoints, o.blendWeights, o.blendKnots, o.blendDegree);
+    let x = pad.l+t*pw, y = pad.t+(1-val)*ph;
+    if(!started){c.moveTo(x,y);started=true;}else c.lineTo(x,y);
+  }
+  c.stroke();
+
+  // Control points
+  for(let i=0; i<o.blendPoints.length; i++){
+    let x = pad.l+o.blendPositions[i]*pw, y = pad.t+(1-o.blendPoints[i])*ph;
+    c.beginPath();c.arc(x,y,4,0,Math.PI*2);c.fillStyle='#0a0a1a';c.fill();c.strokeStyle=col;c.lineWidth=1.5;c.stroke();
+  }
+}
+
+// ── UI ──────────────────────────────────────────────────────
+function rgbToHex(r,g,b){return '#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');}
+function hexToRgb(hex){hex=hex.replace('#','');return[parseInt(hex.slice(0,2),16),parseInt(hex.slice(2,4),16),parseInt(hex.slice(4,6),16)];}
+
+function buildOriginTabs() {
+  const bar = document.getElementById('origin-tab-bar');
+  bar.innerHTML = '';
+  state.origins.forEach((o, i) => {
+    const tab = document.createElement('div');
+    tab.className = 'origin-tab' + (i === state.selectedOrigin ? ' active' : '');
+    tab.style.borderColor = i === state.selectedOrigin ? originColors[i % originColors.length] : '#0f3460';
+    tab.style.color = i === state.selectedOrigin ? originColors[i % originColors.length] : '#888';
+    tab.textContent = `Origin ${i}`;
+    tab.addEventListener('click', () => { state.selectedOrigin = i; rebuildUI(); queueRender(); });
+    bar.appendChild(tab);
+  });
+}
+
+function buildOriginContent() {
+  const container = document.getElementById('origin-content');
+  container.innerHTML = '';
+  const o = sel(), i = state.selectedOrigin;
+  const col = originColors[i % originColors.length];
+  container.style.borderColor = col;
+
+  // Coords + degree + remove
+  const coordDiv = document.createElement('div');
+  coordDiv.className = 'coord-row';
+  coordDiv.innerHTML = `
+    <label style="margin:0;font-size:12px;">x<input type="number" id="origin-x" value="${o.x}" step="1"></label>
+    <label style="margin:0;font-size:12px;">y<input type="number" id="origin-y" value="${o.y}" step="1"></label>
+    <label style="margin:0;font-size:12px;">deg<input type="number" id="origin-degree" value="${o.degree}" min="1" max="10" step="1"></label>
+    ${state.origins.length > 1 ? `<button class="remove-btn" id="remove-origin">Remove</button>` : ''}
+  `;
+  container.appendChild(coordDiv);
+  document.getElementById('origin-x')?.addEventListener('input', e => { o.x = parseFloat(e.target.value)||0; queueRender(); });
+  document.getElementById('origin-y')?.addEventListener('input', e => { o.y = parseFloat(e.target.value)||0; queueRender(); });
+  document.getElementById('origin-degree')?.addEventListener('input', e => {
+    let d = Math.max(1, Math.min(parseInt(e.target.value)||1, o.controlPoints.length-1));
+    o.degree = d; e.target.value = d;
+    o.knots = generateKnots(o.controlPoints.length, o.degree);
+    buildKnots(); queueRender();
+  });
+  document.getElementById('remove-origin')?.addEventListener('click', () => {
+    state.origins.splice(i, 1);
+    state.selectedOrigin = Math.min(state.selectedOrigin, state.origins.length-1);
+    rebuildUI(); queueRender();
+  });
+
+  // ── Color stops ───
+  addSubHeader(container, 'Color Stops');
+  const stopsDiv = document.createElement('div'); stopsDiv.id = 'stops-container';
+  container.appendChild(stopsDiv);
+  o.controlPoints.forEach((cp, si) => {
+    const row = document.createElement('div'); row.className = 'stop-row';
+    row.innerHTML = `
+      <span style="font-size:11px;color:#888;min-width:14px;">${si}</span>
+      <input type="color" value="${rgbToHex(...cp)}" data-i="${si}" class="stop-color">
+      <label style="margin:0;font-size:11px;">pos<input type="number" class="pos" value="${o.positions[si]}" step="0.01" min="0" max="1" data-i="${si}" style="width:50px;"></label>
+      <label style="margin:0;font-size:11px;">w<input type="number" class="weight" value="${o.weights[si]}" step="0.1" min="0.01" max="20" data-i="${si}" style="width:55px;"></label>
+      ${o.controlPoints.length > 2 ? `<button class="remove-btn" data-i="${si}">x</button>` : ''}
+    `;
+    stopsDiv.appendChild(row);
+  });
+  stopsDiv.querySelectorAll('.stop-color').forEach(el => el.addEventListener('input', e => { o.controlPoints[+e.target.dataset.i]=hexToRgb(e.target.value); queueRender(); }));
+  stopsDiv.querySelectorAll('.pos').forEach(el => el.addEventListener('input', e => { o.positions[+e.target.dataset.i]=parseFloat(e.target.value)||0; queueRender(); }));
+  stopsDiv.querySelectorAll('.weight').forEach(el => el.addEventListener('input', e => { o.weights[+e.target.dataset.i]=parseFloat(e.target.value)||1; queueRender(); }));
+  stopsDiv.querySelectorAll('.remove-btn').forEach(el => el.addEventListener('click', e => {
+    let si=+e.target.dataset.i; o.controlPoints.splice(si,1); o.positions.splice(si,1); o.weights.splice(si,1);
+    o.degree=Math.min(o.degree, o.controlPoints.length-1); o.knots=generateKnots(o.controlPoints.length, o.degree);
+    rebuildUI(); queueRender();
+  }));
+  const addStopBtn = document.createElement('button');
+  addStopBtn.className = 'secondary'; addStopBtn.style.marginTop = '4px'; addStopBtn.textContent = '+ Add Stop';
+  addStopBtn.addEventListener('click', () => {
+    let lp = o.positions[o.positions.length-1]||0;
+    o.controlPoints.push([128,128,128]); o.positions.push(parseFloat(Math.min(1,lp+0.1).toFixed(2))); o.weights.push(1.0);
+    o.knots = generateKnots(o.controlPoints.length, o.degree); rebuildUI(); queueRender();
+  });
+  container.appendChild(addStopBtn);
+  const preview = document.createElement('div'); preview.id = 'curve-preview'; container.appendChild(preview);
+
+  // ── Blend curve ───
+  addSubHeader(container, 'Blend Falloff Curve');
+  const blendWrap = document.createElement('div'); blendWrap.className = 'blend-canvas-wrap';
+  blendWrap.innerHTML = `<canvas id="blend-inline-canvas"></canvas>`;
+  container.appendChild(blendWrap);
+
+  // Blend control points list
+  const blendDiv = document.createElement('div'); blendDiv.id = 'blend-stops-container'; blendDiv.style.marginTop = '4px';
+  container.appendChild(blendDiv);
+  o.blendPoints.forEach((bp, bi) => {
+    const row = document.createElement('div'); row.className = 'blend-stop-row';
+    row.innerHTML = `
+      <span style="color:#888;min-width:14px;">${bi}</span>
+      <label style="margin:0;">pos<input type="number" class="bpos" value="${o.blendPositions[bi]}" step="0.01" min="0" max="1" data-i="${bi}"></label>
+      <label style="margin:0;">val<input type="number" class="bval" value="${bp}" step="0.05" min="0" max="1" data-i="${bi}"></label>
+      <label style="margin:0;">w<input type="number" class="bw" value="${o.blendWeights[bi]}" step="0.1" min="0.01" max="20" data-i="${bi}"></label>
+      ${o.blendPoints.length > 2 ? `<button class="remove-btn bremove" data-i="${bi}">x</button>` : ''}
+    `;
+    blendDiv.appendChild(row);
+  });
+  blendDiv.querySelectorAll('.bpos').forEach(el => el.addEventListener('input', e => { o.blendPositions[+e.target.dataset.i]=parseFloat(e.target.value)||0; queueRender(); }));
+  blendDiv.querySelectorAll('.bval').forEach(el => el.addEventListener('input', e => { o.blendPoints[+e.target.dataset.i]=parseFloat(e.target.value)||0; queueRender(); }));
+  blendDiv.querySelectorAll('.bw').forEach(el => el.addEventListener('input', e => { o.blendWeights[+e.target.dataset.i]=parseFloat(e.target.value)||1; queueRender(); }));
+  blendDiv.querySelectorAll('.bremove').forEach(el => el.addEventListener('click', e => {
+    let bi=+e.target.dataset.i; o.blendPoints.splice(bi,1); o.blendPositions.splice(bi,1); o.blendWeights.splice(bi,1);
+    o.blendDegree=Math.min(o.blendDegree, o.blendPoints.length-1); o.blendKnots=generateKnots(o.blendPoints.length, o.blendDegree);
+    rebuildUI(); queueRender();
+  }));
+
+  const blendBtns = document.createElement('div'); blendBtns.style.cssText = 'display:flex;gap:4px;margin-top:4px;';
+  blendBtns.innerHTML = `
+    <button class="secondary" id="add-blend-pt">+ Add Point</button>
+    <button class="secondary" id="reset-blend">Reset</button>
+    <label style="margin:0;font-size:11px;">deg<input type="number" id="blend-degree" value="${o.blendDegree}" min="1" max="10" step="1" style="width:40px;"></label>
+  `;
+  container.appendChild(blendBtns);
+  document.getElementById('add-blend-pt')?.addEventListener('click', () => {
+    let lp = o.blendPositions[o.blendPositions.length-1]||0;
+    o.blendPoints.push(0); o.blendPositions.push(parseFloat(Math.min(1,lp+0.1).toFixed(2))); o.blendWeights.push(1.0);
+    o.blendKnots = generateKnots(o.blendPoints.length, o.blendDegree); rebuildUI(); queueRender();
+  });
+  document.getElementById('reset-blend')?.addEventListener('click', () => {
+    o.blendPoints = [1,1,0,0]; o.blendPositions = [0,0.3,0.7,1]; o.blendWeights = [1,1,1,1]; o.blendDegree = 3;
+    o.blendKnots = generateKnots(4, 3); rebuildUI(); queueRender();
+  });
+  document.getElementById('blend-degree')?.addEventListener('input', e => {
+    let d = Math.max(1, Math.min(parseInt(e.target.value)||1, o.blendPoints.length-1));
+    o.blendDegree = d; e.target.value = d;
+    o.blendKnots = generateKnots(o.blendPoints.length, o.blendDegree); queueRender();
+  });
+
+  // ── Knot vector ───
+  addSubHeader(container, 'Color Knot Vector');
+  const knotsDiv = document.createElement('div'); knotsDiv.id = 'knots-container'; container.appendChild(knotsDiv);
+  buildKnots();
+  const resetKnots = document.createElement('button');
+  resetKnots.className = 'secondary'; resetKnots.textContent = 'Reset to Uniform';
+  resetKnots.addEventListener('click', () => { o.knots = generateKnots(o.controlPoints.length, o.degree); buildKnots(); queueRender(); });
+  container.appendChild(resetKnots);
+}
+
+function addSubHeader(container, text) {
+  const el = document.createElement('div'); el.className = 'sub-h'; el.textContent = text;
+  container.appendChild(el);
+}
+
+function buildKnots() {
+  const container = document.getElementById('knots-container');
+  if (!container) return;
+  container.innerHTML = '';
+  const o = sel();
+  o.knots.forEach((k, ki) => {
+    const row = document.createElement('div'); row.className = 'knot-row';
+    row.innerHTML = `<span>${ki}</span><input type="number" value="${k.toFixed(4)}" step="0.01" min="0" max="1" data-i="${ki}">`;
+    container.appendChild(row);
+    row.querySelector('input').addEventListener('input', e => { o.knots[+e.target.dataset.i]=parseFloat(e.target.value)||0; queueRender(); });
+  });
+}
+
+function rebuildUI() { buildOriginTabs(); buildOriginContent(); }
+
+function isDefaultBlend(o) {
+  if (o.blendPoints.length !== 4) return false;
+  const dp = [1,1,0,0], dpos = [0,0.3,0.7,1];
+  for (let i = 0; i < 4; i++) {
+    if (Math.abs(o.blendPoints[i] - dp[i]) > 0.001 || Math.abs(o.blendPositions[i] - dpos[i]) > 0.001) return false;
+    if (Math.abs(o.blendWeights[i] - 1) > 0.001) return false;
+  }
+  return o.blendDegree === 3;
+}
+
+function blendToString(o) {
+  let parts = o.blendPoints.map((v, i) => `${v}@${o.blendPositions[i]}`);
+  let str = parts.join(',');
+  if (o.blendDegree !== 3) str += `;${o.blendDegree}`;
+  return str;
+}
+
+function updateCLI() {
+  const s = state;
+  let cmd = 'python nurbs_gradient.py';
+  let anyNonDefaultBlend = s.origins.some(o => !isDefaultBlend(o));
+
+  for (let oi = 0; oi < s.origins.length; oi++) {
+    let o = s.origins[oi];
+    let stops = o.controlPoints.map((cp, i) => `${rgbToHex(...cp)}@${o.positions[i]}`).join('|');
+    cmd += ` \\\n  --gradient "${o.x},${o.y}|${stops}"`;
+    // Include blend if any origin has non-default, include all for positional pairing
+    if (anyNonDefaultBlend) {
+      cmd += ` --blend "${blendToString(o)}"`;
+    }
+  }
+  cmd += ` \\\n  --width ${s.width} --height ${s.height} --metric ${s.metric}`;
+  let maxDeg = Math.max(...s.origins.map(o => o.degree));
+  cmd += ` --degree ${maxDeg}`;
+  const el = document.getElementById('cli-output');
+  for (let n of [...el.childNodes]) if (n.nodeType === 3) n.remove();
+  el.insertBefore(document.createTextNode(cmd), el.firstChild);
+  while (el.childNodes.length > 2) el.removeChild(el.lastChild);
+}
+
+function getExportConfig() {
+  return {
+    width: state.width, height: state.height, metric: state.metric,
+    showMarkers: state.showMarkers,
+    origins: state.origins.map(o => ({
+      x: o.x, y: o.y, degree: o.degree,
+      controlPoints: o.controlPoints, positions: o.positions,
+      weights: o.weights, knots: o.knots,
+      blendPoints: o.blendPoints, blendPositions: o.blendPositions,
+      blendWeights: o.blendWeights, blendKnots: o.blendKnots, blendDegree: o.blendDegree,
+    })),
+  };
+}
+
+function importConfig(config) {
+  state.width = config.width; state.height = config.height;
+  state.metric = config.metric;
+  state.showMarkers = config.showMarkers !== false;
+  state.selectedOrigin = 0;
+  state.origins = config.origins.map(o => ({
+    x: o.x, y: o.y, degree: o.degree,
+    controlPoints: o.controlPoints.map(c => [...c]),
+    positions: [...o.positions], weights: [...o.weights], knots: [...o.knots],
+    blendPoints: [...o.blendPoints], blendPositions: [...o.blendPositions],
+    blendWeights: [...o.blendWeights], blendKnots: [...o.blendKnots], blendDegree: o.blendDegree,
+  }));
+  document.getElementById('width-input').value = state.width;
+  document.getElementById('height-input').value = state.height;
+  document.getElementById('metric-select').value = state.metric;
+  document.getElementById('show-markers').checked = state.showMarkers;
+  rebuildUI(); queueRender();
+}
+
+// ── Drag: knots on basis canvas ─────────────────────────────
+let draggingKnot = -1;
+function getBasisLayout(){const rect=basisCanvas.getBoundingClientRect();const pad={l:30,r:10,t:10,b:30};return{rect,pw:rect.width-pad.l-pad.r,ph:180-pad.t-pad.b,pad};}
+basisCanvas.addEventListener('mousedown', e => {
+  const {rect,pad,pw,ph}=getBasisLayout(); const mx=e.clientX-rect.left, my=e.clientY-rect.top; const o=sel();
+  for(let i=0;i<o.knots.length;i++){let kx=pad.l+o.knots[i]*pw,dx=mx-kx,dy=my-(pad.t+ph+14);if(Math.sqrt(dx*dx+dy*dy)<8){draggingKnot=i;e.preventDefault();break;}}
+});
+window.addEventListener('mousemove', e => {
+  if(draggingKnot<0)return; const{rect,pad,pw}=getBasisLayout();
+  let t=Math.max(0,Math.min(1,(e.clientX-rect.left-pad.l)/pw)); sel().knots[draggingKnot]=parseFloat(t.toFixed(4)); buildKnots(); queueRender();
+});
+window.addEventListener('mouseup', () => { draggingKnot = -1; });
+
+// ── Drag: control points on CP canvas ───────────────────────
+let draggingCP = -1;
+function getCPLayout(){const rect=cpCanvas.getBoundingClientRect();const pad={l:30,r:10,t:10,b:30};return{rect,pw:rect.width-pad.l-pad.r,ph:180-pad.t-pad.b,pad};}
+cpCanvas.addEventListener('mousedown', e => {
+  const{rect,pad,pw,ph}=getCPLayout();const mx=e.clientX-rect.left,my=e.clientY-rect.top;const o=sel();let maxW=Math.max(...o.weights,2);
+  for(let i=0;i<o.controlPoints.length;i++){let px=pad.l+o.positions[i]*pw,py=pad.t+(1-o.weights[i]/maxW)*ph;if(Math.sqrt((mx-px)**2+(my-py)**2)<10){draggingCP=i;e.preventDefault();break;}}
+});
+window.addEventListener('mousemove', e => {
+  if(draggingCP<0)return;const{rect,pad,pw,ph}=getCPLayout();const o=sel();
+  o.positions[draggingCP]=parseFloat(Math.max(0,Math.min(1,(e.clientX-rect.left-pad.l)/pw)).toFixed(3));
+  let maxW=Math.max(...o.weights,2); let w=Math.max(0.01,Math.min(20,(1-(e.clientY-rect.top-pad.t)/ph)*maxW));
+  o.weights[draggingCP]=parseFloat(w.toFixed(2)); rebuildUI(); queueRender();
+});
+window.addEventListener('mouseup', () => { draggingCP = -1; });
+
+// ── Drag: blend control points on blend overview canvas ─────
+let draggingBlend = -1;
+function getBlendLayout(){const rect=blendOverviewCanvas.getBoundingClientRect();const pad={l:30,r:10,t:10,b:30};return{rect,pw:rect.width-pad.l-pad.r,ph:180-pad.t-pad.b,pad};}
+blendOverviewCanvas.addEventListener('mousedown', e => {
+  const{rect,pad,pw,ph}=getBlendLayout();const mx=e.clientX-rect.left,my=e.clientY-rect.top;const o=sel();
+  for(let i=0;i<o.blendPoints.length;i++){
+    let px=pad.l+o.blendPositions[i]*pw,py=pad.t+(1-o.blendPoints[i])*ph;
+    if(Math.sqrt((mx-px)**2+(my-py)**2)<10){draggingBlend=i;e.preventDefault();break;}
+  }
+});
+window.addEventListener('mousemove', e => {
+  if(draggingBlend<0)return;const{rect,pad,pw,ph}=getBlendLayout();const o=sel();
+  o.blendPositions[draggingBlend]=parseFloat(Math.max(0,Math.min(1,(e.clientX-rect.left-pad.l)/pw)).toFixed(3));
+  o.blendPoints[draggingBlend]=parseFloat(Math.max(0,Math.min(1,1-(e.clientY-rect.top-pad.t)/ph)).toFixed(3));
+  rebuildUI(); queueRender();
+});
+window.addEventListener('mouseup', () => { draggingBlend = -1; });
+
+// ── Drag: origins on gradient canvas ────────────────────────
+let draggingOrigin = -1;
+gradCanvas.addEventListener('click', e => {
+  if(!e.shiftKey)return;const rect=gradCanvas.getBoundingClientRect();const sx=gradCanvas.width/rect.width,sy=gradCanvas.height/rect.height;
+  const x=Math.round((e.clientX-rect.left)*sx),y=Math.round((e.clientY-rect.top)*sy);
+  const src=sel();
+  state.origins.push({x,y,degree:src.degree,controlPoints:src.controlPoints.map(c=>[...c]),positions:[...src.positions],weights:[...src.weights],knots:[...src.knots],blendPoints:[...src.blendPoints],blendPositions:[...src.blendPositions],blendWeights:[...src.blendWeights],blendKnots:[...src.blendKnots],blendDegree:src.blendDegree});
+  state.selectedOrigin=state.origins.length-1; rebuildUI(); queueRender();
+});
+gradCanvas.addEventListener('mousedown', e => {
+  if(e.shiftKey)return;const rect=gradCanvas.getBoundingClientRect();const sx=gradCanvas.width/rect.width,sy=gradCanvas.height/rect.height;
+  const mx=(e.clientX-rect.left)*sx,my=(e.clientY-rect.top)*sy;
+  for(let i=0;i<state.origins.length;i++){let dx=mx-state.origins[i].x,dy=my-state.origins[i].y;if(Math.sqrt(dx*dx+dy*dy)<14){draggingOrigin=i;state.selectedOrigin=i;rebuildUI();break;}}
+});
+window.addEventListener('mousemove', e => {
+  if(draggingOrigin<0)return;const rect=gradCanvas.getBoundingClientRect();const sx=gradCanvas.width/rect.width,sy=gradCanvas.height/rect.height;
+  state.origins[draggingOrigin].x=Math.round((e.clientX-rect.left)*sx);state.origins[draggingOrigin].y=Math.round((e.clientY-rect.top)*sy);
+  rebuildUI(); queueRender();
+});
+window.addEventListener('mouseup', () => { draggingOrigin = -1; });
+
+// ── Global controls ─────────────────────────────────────────
+document.getElementById('width-input').addEventListener('input', e => { state.width=Math.max(64,parseInt(e.target.value)||512); queueRender(); });
+document.getElementById('height-input').addEventListener('input', e => { state.height=Math.max(64,parseInt(e.target.value)||512); queueRender(); });
+document.getElementById('metric-select').addEventListener('change', e => { state.metric=e.target.value; queueRender(); });
+document.getElementById('show-markers').addEventListener('change', e => { state.showMarkers=e.target.checked; queueRender(); });
+document.getElementById('add-origin').addEventListener('click', () => {
+  const src=sel();
+  state.origins.push({x:Math.round(state.width/2),y:Math.round(state.height/2),degree:src.degree,controlPoints:src.controlPoints.map(c=>[...c]),positions:[...src.positions],weights:[...src.weights],knots:[...src.knots],blendPoints:[...src.blendPoints],blendPositions:[...src.blendPositions],blendWeights:[...src.blendWeights],blendKnots:[...src.blendKnots],blendDegree:src.blendDegree});
+  state.selectedOrigin=state.origins.length-1; rebuildUI(); queueRender();
+});
+document.getElementById('dup-origin').addEventListener('click', () => {
+  const src=sel();
+  state.origins.push({x:src.x+20,y:src.y+20,degree:src.degree,controlPoints:src.controlPoints.map(c=>[...c]),positions:[...src.positions],weights:[...src.weights],knots:[...src.knots],blendPoints:[...src.blendPoints],blendPositions:[...src.blendPositions],blendWeights:[...src.blendWeights],blendKnots:[...src.blendKnots],blendDegree:src.blendDegree});
+  state.selectedOrigin=state.origins.length-1; rebuildUI(); queueRender();
+});
+document.getElementById('cli-output').addEventListener('click', () => {
+  const text=document.getElementById('cli-output').textContent.replace('Copied!','').trim();
+  navigator.clipboard.writeText(text).then(()=>{const msg=document.getElementById('copy-msg');msg.style.opacity='1';setTimeout(()=>msg.style.opacity='0',1500);});
+});
+document.getElementById('export-json').addEventListener('click', () => {
+  const json = JSON.stringify(getExportConfig(), null, 2);
+  const blob = new Blob([json], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'gradient.json'; a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.getElementById('import-json').addEventListener('click', () => {
+  document.getElementById('import-file').click();
+});
+document.getElementById('import-file').addEventListener('change', e => {
+  const file = e.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => { importConfig(JSON.parse(ev.target.result)); };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+window.addEventListener('resize', () => queueRender());
+
+// ── Init ────────────────────────────────────────────────────
+document.getElementById('width-input').value = state.width;
+document.getElementById('height-input').value = state.height;
+document.getElementById('metric-select').value = state.metric;
+document.getElementById('show-markers').checked = state.showMarkers;
+rebuildUI();
+render();
+</script>
+</body>
+</html>

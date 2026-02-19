@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<title>Minor Pentatonic — Quiet Field</title>
+<style>*{margin:0;padding:0}body{background:#1a1a2e;display:flex;align-items:center;justify-content:center;min-height:100vh}
+canvas{display:block;image-rendering:pixelated}</style>
+</head><body>
+<canvas id="c"></canvas>
+<script>
+// Perlin noise implementation (improved)
+const P=new Uint8Array(512);
+(function(){const p=[0,227,104,20,156,12,97,239,170,201,208,243,55,196,91,69,32,220,246,195,131,177,86,74,242,43,18,205,9,33,31,226,98,188,113,221,138,8,182,60,105,39,96,134,216,119,169,51,94,250,158,77,251,19,15,48,41,235,154,102,190,13,245,140,193,129,146,207,14,126,70,92,153,58,85,108,166,211,35,4,37,28,3,72,10,171,202,236,124,144,253,160,63,152,64,111,120,255,107,164,162,45,224,213,57,183,179,122,127,139,136,159,22,82,225,68,199,187,23,228,172,73,198,155,53,49,65,215,234,46,240,78,61,30,145,34,219,231,185,229,90,206,149,233,189,80,135,125,67,194,117,167,83,93,174,137,222,237,16,71,209,54,1,99,180,151,210,50,157,7,101,249,168,163,175,47,161,103,59,232,109,143,252,40,141,44,241,62,42,230,248,165,217,5,218,181,11,76,17,81,115,178,184,112,24,121,214,223,133,52,200,116,87,79,89,36,186,212,29,21,106,75,26,123,6,88,38,128,238,150,173,197,118,100,95,114,244,147,176,148,142,132,191,130,56,66,25,2,27,110,203,254,84,192,247,204];for(let i=0;i<512;i++)P[i]=p[i&255]})();
+function fade(t){return t*t*t*(t*(t*6-15)+10)}
+function lerp(a,b,t){return a+t*(b-a)}
+function grad(h,x,y){const v=h&3;return((v&1)?-x:x)+((v&2)?-y:y)}
+function perlin(x,y){
+  const X=Math.floor(x)&255,Y=Math.floor(y)&255;
+  x-=Math.floor(x);y-=Math.floor(y);
+  const u=fade(x),v=fade(y);
+  const A=P[X]+Y,B=P[X+1]+Y;
+  return lerp(lerp(grad(P[A],x,y),grad(P[B],x-1,y),u),
+              lerp(grad(P[A+1],x,y-1),grad(P[B+1],x-1,y-1),u),v);
+}
+
+// Fractal Brownian Motion
+function fbm(x,y,octaves,lacunarity,gain){
+  let val=0,amp=1,freq=1,max=0;
+  for(let i=0;i<octaves;i++){val+=amp*perlin(x*freq,y*freq);max+=amp;amp*=gain;freq*=lacunarity;}
+  return val/max;
+}
+
+// Domain warping for organic shapes
+function warp(x,y,oct,lac,gain,warpAmt){
+  const q0=fbm(x,y,oct,lac,gain);
+  const q1=fbm(x+5.2,y+1.3,oct,lac,gain);
+  return fbm(x+warpAmt*q0,y+warpAmt*q1,oct,lac,gain);
+}
+
+// Ridge noise for mountain-like features
+function ridge(x,y,octaves,lacunarity,gain){
+  let val=0,amp=1,freq=1,max=0,prev=1;
+  for(let i=0;i<octaves;i++){
+    let n=Math.abs(perlin(x*freq,y*freq));
+    n=prev-n; n=n*n;
+    val+=n*amp; max+=amp; prev=n;
+    amp*=gain; freq*=lacunarity;
+  }
+  return val/max;
+}
+
+const W=800,H=500;
+const canvas=document.getElementById('c');
+canvas.width=W;canvas.height=H;
+const ctx=canvas.getContext('2d');
+const img=ctx.createImageData(W,H);
+
+// Palette & harmonic thresholds
+const palette=[[8, 2, 3], [28, 6, 5], [52, 10, 8], [80, 16, 12], [110, 22, 18], [139, 26, 24], [165, 34, 28], [181, 42, 32], [200, 50, 32], [212, 56, 32], [225, 65, 36], [232, 72, 40], [240, 96, 48], [248, 128, 80], [255, 155, 110], [255, 175, 140], [255, 200, 175], [255, 225, 210], [255, 240, 228], [255, 248, 242], [255, 252, 250]];
+const thresholds=[0.0, 0.2, 0.3333, 0.5, 0.8, 1.0];
+const colorIndices=[3, 6, 9, 12, 15, 18];
+
+// Noise config
+const cfg={"mode": "fbm", "scale": 1.5, "octaves": 2, "lacunarity": 2.0, "gain": 0.3, "offsetX": 30.0, "offsetY": 10.0, "vBias": -0.3, "gamma": 0.95};
+
+for(let y=0;y<H;y++){
+  for(let x=0;x<W;x++){
+    const nx=x/W*cfg.scale+cfg.offsetX;
+    const ny=y/H*cfg.scale+cfg.offsetY;
+
+    let n;
+    if(cfg.mode==='warp'){
+      n=warp(nx,ny,cfg.octaves,cfg.lacunarity,cfg.gain,cfg.warpAmt);
+    } else if(cfg.mode==='ridge'){
+      n=ridge(nx,ny,cfg.octaves,cfg.lacunarity,cfg.gain);
+    } else if(cfg.mode==='turbulence'){
+      n=Math.abs(fbm(nx,ny,cfg.octaves,cfg.lacunarity,cfg.gain));
+    } else if(cfg.mode==='terraced'){
+      n=fbm(nx,ny,cfg.octaves,cfg.lacunarity,cfg.gain);
+      n=(n+1)*0.5;
+      const steps=cfg.terraceSteps||8;
+      n=Math.floor(n*steps)/steps;
+    } else {
+      n=fbm(nx,ny,cfg.octaves,cfg.lacunarity,cfg.gain);
+    }
+
+    // Apply vertical gradient bias if configured
+    if(cfg.vBias){
+      n+=cfg.vBias*(y/H-0.5)*2;
+    }
+
+    // Normalize to [0,1]
+    n=(n+1)*0.5;
+    n=Math.max(0,Math.min(1,n));
+
+    // Apply contrast/gamma
+    if(cfg.gamma) n=Math.pow(n,cfg.gamma);
+
+    // Map noise to palette via harmonic thresholds
+    let ci=0;
+    for(let t=1;t<thresholds.length;t++){
+      if(n>=thresholds[t]) ci=t;
+    }
+
+    // Smooth interpolation between adjacent colors
+    let lo=thresholds[ci], hi=(ci<thresholds.length-1)?thresholds[ci+1]:1;
+    let frac=(hi>lo)?Math.min(1,(n-lo)/(hi-lo)):0;
+    const c0=palette[colorIndices[ci]];
+    const c1=palette[colorIndices[Math.min(ci+1,colorIndices.length-1)]];
+
+    const idx=(y*W+x)*4;
+    img.data[idx  ]=Math.round(c0[0]+(c1[0]-c0[0])*frac);
+    img.data[idx+1]=Math.round(c0[1]+(c1[1]-c0[1])*frac);
+    img.data[idx+2]=Math.round(c0[2]+(c1[2]-c0[2])*frac);
+    img.data[idx+3]=255;
+  }
+}
+ctx.putImageData(img,0,0);
+</script></body></html>
